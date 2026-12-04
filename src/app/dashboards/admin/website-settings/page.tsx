@@ -38,6 +38,8 @@ export default function AdminWebsiteSettings() {
   });
 
   const [loading, setLoading] = useState(true);
+  // Which credentials are saved on the server (their values are never sent to the browser)
+  const [secretsSet, setSecretsSet] = useState<Record<string, boolean>>({});
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState("");
 
@@ -52,6 +54,15 @@ export default function AdminWebsiteSettings() {
           ? `${process.env.NEXT_PUBLIC_API_URL}/website-settings`
           : "http://localhost:8000/api/v1/website-settings"
       );
+      const token = getToken();
+      const secretsRes = await fetch(
+        process.env.NEXT_PUBLIC_API_URL
+          ? `${process.env.NEXT_PUBLIC_API_URL}/admin/settings/secrets-status`
+          : "http://localhost:8000/api/v1/admin/settings/secrets-status",
+        { headers: { Accept: "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) } }
+      );
+      if (secretsRes.ok) setSecretsSet((await secretsRes.json()).data ?? {});
+
       if (res.ok) {
         const data = await res.json();
         setSettings({
@@ -77,10 +88,11 @@ export default function AdminWebsiteSettings() {
           pickup_pincode: data.pickup_pincode ?? "110012",
 
           whatsapp_phone_number_id: data.whatsapp_phone_number_id ?? "1324153160783991",
-          whatsapp_access_token: data.whatsapp_access_token ?? "",
+          // Secrets are never returned; typing a new value replaces the saved one, empty keeps it
+          whatsapp_access_token: "",
           meta_pixel_id: data.meta_pixel_id ?? "",
-          meta_capi_token: data.meta_capi_token ?? "",
-          google_places_api_key: data.google_places_api_key ?? "",
+          meta_capi_token: "",
+          google_places_api_key: "",
         });
       }
     } catch (e) {
@@ -112,6 +124,9 @@ export default function AdminWebsiteSettings() {
       );
 
       if (!res.ok) throw new Error("Failed to save website settings");
+      const saved = await res.json();
+      if (saved.secrets_set) setSecretsSet(saved.secrets_set);
+      setSettings((s) => ({ ...s, whatsapp_access_token: "", meta_capi_token: "", google_places_api_key: "" }));
       setMessage("Website settings updated successfully!");
     } catch (e) {
       console.error("Error saving website settings:", e);
@@ -475,9 +490,11 @@ export default function AdminWebsiteSettings() {
                 value={settings.whatsapp_access_token}
                 onChange={(e) => setSettings({ ...settings, whatsapp_access_token: e.target.value, meta_capi_token: e.target.value })}
                 className="w-full rounded-md border-gray-300 shadow-sm p-2.5 border text-xs font-mono"
-                placeholder="EAAgcT1zUx8ABSqBiSKss0..."
+                placeholder={secretsSet.whatsapp_access_token ? "Saved and hidden. Paste a new token only to replace it." : "EAAgcT1zUx8ABSqBiSKss0..."}
               />
-              <p className="text-[11px] text-gray-500 mt-0.5">Applies to both Meta Cloud WhatsApp API & Conversions API (CAPI).</p>
+              <p className="text-[11px] text-gray-500 mt-0.5">
+                Applies to both Meta Cloud WhatsApp API & Conversions API (CAPI). {secretsSet.whatsapp_access_token ? "✅ A token is saved." : "⚠️ No token saved."}
+              </p>
             </div>
 
             <div>
@@ -487,7 +504,7 @@ export default function AdminWebsiteSettings() {
                 value={settings.google_places_api_key}
                 onChange={(e) => setSettings({ ...settings, google_places_api_key: e.target.value })}
                 className="w-full rounded-md border-gray-300 shadow-sm p-2.5 border text-sm font-mono"
-                placeholder="AIzaSy..."
+                placeholder={secretsSet.google_places_api_key ? "Saved and hidden. Paste a new key only to replace it." : "AIzaSy..."}
               />
             </div>
           </div>
