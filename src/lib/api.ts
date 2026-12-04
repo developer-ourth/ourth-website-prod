@@ -45,6 +45,9 @@ async function request<T>(
   return res.json() as Promise<T>;
 }
 
+/** Shared authenticated JSON request for feature modules (e.g. marketing-api.ts). */
+export { request as apiRequest };
+
 // ── Auth ────────────────────────────────────────────────────────────────────
 
 export interface AuthUser {
