@@ -8,6 +8,7 @@ import { Sidebar } from "@/components/Layouts/sidebar";
 import { useAuth } from "@/contexts/auth-context";
 import Navbar from "@/app/(website)/_components/Navbar";
 import Footer from "@/app/(website)/_components/Footer";
+import WhatsAppPopup from "@/app/(website)/_components/WhatsAppPopup";
 
 function isAuthRoute(pathname: string): boolean {
   const normalized = pathname.toLowerCase().replace(/\/$/, "");
@@ -70,6 +71,8 @@ export function AppShell({ children }: PropsWithChildren) {
         <Navbar />
         <div className="flex-grow">{children}</div>
         <Footer />
+        {/* Public site only (not the dashboard shell); it also skips /cart and /client itself. */}
+        <WhatsAppPopup />
       </div>
     );
   }

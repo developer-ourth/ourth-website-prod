@@ -92,6 +92,20 @@ const ROLE_NAV: Record<UserRole, NavSection[]> = {
   ],
   admin: [
     {
+      label: "WHATSAPP & INSTAGRAM",
+      items: [
+        { title: "Overview", url: "/dashboards/whatsapp", icon: Icons.HomeIcon, items: [] },
+        { title: "Inbox", url: "/dashboards/whatsapp/inbox", icon: Icons.Alphabet, items: [] },
+        { title: "Leads", url: "/dashboards/whatsapp/leads", icon: Icons.User, items: [] },
+        { title: "Campaigns", url: "/dashboards/whatsapp/campaigns", icon: Icons.Calendar, items: [] },
+        { title: "Follow-ups", url: "/dashboards/whatsapp/sequences", icon: Icons.Table, items: [] },
+        { title: "Links & QR", url: "/dashboards/whatsapp/links", icon: Icons.FourCircle, items: [] },
+        { title: "Auto-replies", url: "/dashboards/whatsapp/automation", icon: Icons.PieChart, items: [] },
+        { title: "Automated messages", url: "/dashboards/whatsapp/automated-messages", icon: Icons.Calendar, items: [] },
+        { title: "Settings", url: "/dashboards/whatsapp/settings", icon: Icons.Settings, items: [] },
+      ],
+    },
+    {
       label: "ADMIN PANEL",
       items: [
         { title: "Overview", url: "/dashboards/admin", icon: Icons.HomeIcon, items: [] },
@@ -128,6 +142,20 @@ const ROLE_NAV: Record<UserRole, NavSection[]> = {
     },
   ],
   marketing: [
+    {
+      label: "WHATSAPP & INSTAGRAM",
+      items: [
+        { title: "Overview", url: "/dashboards/whatsapp", icon: Icons.HomeIcon, items: [] },
+        { title: "Inbox", url: "/dashboards/whatsapp/inbox", icon: Icons.Alphabet, items: [] },
+        { title: "Leads", url: "/dashboards/whatsapp/leads", icon: Icons.User, items: [] },
+        { title: "Campaigns", url: "/dashboards/whatsapp/campaigns", icon: Icons.Calendar, items: [] },
+        { title: "Follow-ups", url: "/dashboards/whatsapp/sequences", icon: Icons.Table, items: [] },
+        { title: "Links & QR", url: "/dashboards/whatsapp/links", icon: Icons.FourCircle, items: [] },
+        { title: "Auto-replies", url: "/dashboards/whatsapp/automation", icon: Icons.PieChart, items: [] },
+        { title: "Automated messages", url: "/dashboards/whatsapp/automated-messages", icon: Icons.Calendar, items: [] },
+        { title: "Settings", url: "/dashboards/whatsapp/settings", icon: Icons.Settings, items: [] },
+      ],
+    },
     {
       label: "MARKETING & GROWTH",
       items: [
