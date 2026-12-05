@@ -113,6 +113,8 @@ export function registerApi(
   role?: "vendor" | "consumer",
   gstin?: string,
   business_name?: string,
+  // WhatsApp marketing consent; left out of the body when not given.
+  whatsapp_opt_in?: boolean,
 ) {
   return request<RegisterResponse>("/auth/register", {
     method: "POST",
@@ -125,6 +127,7 @@ export function registerApi(
       role,
       gstin,
       business_name,
+      whatsapp_opt_in,
     }),
   });
 }
@@ -897,6 +900,8 @@ export interface OrderPayload {
   buyer_gstin?: string;
   source?: "app" | "website";
   use_green_points?: boolean;
+  /** Marketing consent (offers, reorder reminders) for delivery_phone. Order updates are sent regardless. */
+  whatsapp_opt_in?: boolean;
 }
 
 export function getGreenPoints() {
@@ -981,8 +986,11 @@ export interface WebsiteSettings {
   [key: string]: string | undefined;
 }
 
-export function getWebsiteSettingsApi() {
-  return request<{ success: boolean; data: WebsiteSettings }>("/website-settings");
+// The backend returns the settings as a flat object; callers read `.data`.
+export async function getWebsiteSettingsApi(): Promise<{ success: boolean; data: WebsiteSettings }> {
+  const res = await request<WebsiteSettings | { success?: boolean; data?: WebsiteSettings }>("/website-settings");
+  const data = res && typeof res.data === "object" && res.data !== null ? res.data : (res as WebsiteSettings);
+  return { success: true, data };
 }
 
 export function uploadKycDocumentFileApi(

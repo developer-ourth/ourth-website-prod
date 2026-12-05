@@ -52,6 +52,10 @@ export interface Message {
   sent_by: string | null;
   campaign: string | null;
   automated: boolean;
+  /** Written by the AI sales assistant */
+  ai: boolean;
+  /** Sent by an automation: order_confirmed, order_shipped, order_delivered, cart_abandoned, reorder */
+  automation: AutomationEvent | null;
   created_at: string;
   read_at: string | null;
 }
@@ -76,6 +80,10 @@ export interface Summary {
   by_source: Record<string, number>;
   hot_score: number;
   configured: { whatsapp: boolean; instagram: boolean };
+  /** People who clicked a tracked link in the last 30 days */
+  clicks_30d: number;
+  /** Paid orders within 7 days of a WhatsApp message or tracked click, last 30 days */
+  whatsapp_revenue_30d: { orders: number; revenue: number };
 }
 
 export interface Template {
@@ -86,6 +94,8 @@ export interface Template {
   body: string;
   param_count: number;
   header_format: string | null; // IMAGE, TEXT, VIDEO, DOCUMENT or null
+  /** Has a URL button ending in /r/{{1}}: each recipient gets a personal tracked link */
+  has_tracked_button: boolean;
   synced_at: string | null;
 }
 
@@ -108,6 +118,7 @@ export interface CampaignStats {
   replied: number;
   orders: number;
   revenue: number;
+  clicked: number;
 }
 
 export interface Campaign {
@@ -117,6 +128,8 @@ export interface Campaign {
   template_language: string;
   body_params: string[];
   header_media_url: string | null;
+  /** Page the tracked template button opens (only for templates with has_tracked_button) */
+  link_url: string | null;
   audience: Audience;
   status: "draft" | "scheduled" | "sending" | "sent" | "cancelled" | "failed";
   scheduled_at: string | null;
@@ -135,6 +148,8 @@ export interface SequenceStep {
   template_language: string;
   body_params: string[];
   header_media_url?: string | null;
+  /** Page the tracked template button opens */
+  link_url?: string | null;
 }
 
 export interface Sequence {
@@ -152,6 +167,8 @@ export interface TrackedLink {
   name: string;
   channel: string;
   prefill_text: string;
+  /** Sent on the contact's first message through this link, e.g. a coupon. {first_name} allowed. */
+  welcome_text: string | null;
   active: boolean;
   clicks: number;
   leads: number;
@@ -186,11 +203,50 @@ export interface MarketingSettings {
   marketing_shop_url: string;
   instagram_account_id: string;
   instagram_page_id: string;
+  marketing_ai_enabled: "true" | "false";
+  marketing_ai_business_info: string;
+  marketing_ai_daily_limit: string;
+  marketing_coupon_code: string;
+  marketing_cart_delay_minutes: string;
+  marketing_reorder_days: string;
+  website_whatsapp_popup_enabled: "true" | "false";
+  website_whatsapp_popup_link_code: string;
+  website_whatsapp_popup_title: string;
+  website_whatsapp_popup_text: string;
+  website_whatsapp_popup_delay: string;
   whatsapp_access_token_set: boolean;
   instagram_access_token_set: boolean;
+  /** ANTHROPIC_API_KEY is set on the server */
+  ai_key_set: boolean;
+  ai_model: string;
   webhooks: { whatsapp: string; instagram: string; lead_ads: string };
   meta_webhook_ready: boolean;
 }
+
+export type AutomationEvent = "order_confirmed" | "order_shipped" | "order_delivered" | "cart_abandoned" | "reorder";
+
+export interface Automation {
+  event: AutomationEvent;
+  /** utility = order updates (no opt-in needed); marketing = subscribed contacts only, 10am–8pm */
+  category: "utility" | "marketing";
+  label: string;
+  /** Placeholders usable in body_params, e.g. {first_name}, {order_number} */
+  placeholders: string[];
+  sent_total: number;
+  sent_7d: number;
+  enabled: boolean;
+  template_name: string;
+  template_language: string;
+  body_params: string[];
+}
+
+export const AUTOMATION_LABELS: Record<AutomationEvent, string> = {
+  order_confirmed: "Order confirmed",
+  order_shipped: "Order shipped",
+  order_delivered: "Order delivered",
+  cart_abandoned: "Abandoned cart",
+  reorder: "Reorder reminder",
+};
 
 export interface ProductOption {
   id: number;
@@ -208,6 +264,9 @@ export const SOURCE_LABELS: Record<string, string> = {
   link: "Instagram link",
   instagram_dm: "Instagram DM",
   instagram_comment: "Instagram comment",
+  website_order: "Website order",
+  checkout: "Opted in at checkout",
+  signup: "Opted in at sign-up",
   manual: "Added manually",
   any: "Any source",
 };
@@ -284,12 +343,13 @@ export const marketingApi = {
     template_language: string;
     body_params: string[];
     header_media_url?: string | null;
+    link_url?: string | null;
     audience: Audience;
     send_at?: string | null;
   }) => post<Ok<Campaign>>("/campaigns", body),
   cancelCampaign: (id: number) => post<Ok<Campaign>>(`/campaigns/${id}/cancel`),
   previewAudience: (audience: Audience) => post<Ok<{ count: number; sample: string[] }>>("/audience/preview", { audience }),
-  testCampaign: (body: { phone: string; template_name: string; template_language: string; body_params: string[]; header_media_url?: string | null }) =>
+  testCampaign: (body: { phone: string; template_name: string; template_language: string; body_params: string[]; header_media_url?: string | null; link_url?: string | null }) =>
     post<{ success: boolean; message: string }>("/campaigns-test", body),
   templates: () => get<Ok<Template[]>>("/templates"),
   syncTemplates: () => post<{ success: boolean; message: string }>("/templates/sync"),
@@ -301,7 +361,7 @@ export const marketingApi = {
   deleteSequence: (id: number) => del<{ success: boolean }>(`/sequences/${id}`),
 
   links: () => get<Ok<TrackedLink[]> & { channels: string[] }>("/links"),
-  saveLink: (body: { name: string; channel: string; code?: string; prefill_text?: string; active?: boolean }, id?: number) =>
+  saveLink: (body: { name: string; channel: string; code?: string; prefill_text?: string; welcome_text?: string | null; active?: boolean }, id?: number) =>
     id ? put<Ok<TrackedLink>>(`/links/${id}`, body) : post<Ok<TrackedLink>>("/links", body),
   deleteLink: (id: number) => del<{ success: boolean }>(`/links/${id}`),
 
@@ -310,8 +370,12 @@ export const marketingApi = {
     id ? put<Ok<AutoReply>>(`/auto-replies/${id}`, body) : post<Ok<AutoReply>>("/auto-replies", body),
   deleteAutoReply: (id: number) => del<{ success: boolean }>(`/auto-replies/${id}`),
 
+  automations: () => get<Ok<Automation[]>>("/automations"),
+  saveAutomation: (event: AutomationEvent, body: { enabled: boolean; template_name?: string | null; template_language?: string | null; body_params?: string[] }) =>
+    put<Ok<Omit<Automation, "event" | "category" | "label" | "placeholders" | "sent_total" | "sent_7d">>>(`/automations/${event}`, body),
+
   settings: () => get<Ok<MarketingSettings>>("/settings"),
   /** Secrets (whatsapp_access_token, instagram_access_token): send only to replace; empty keeps the saved one. */
-  saveSettings: (body: Partial<Record<keyof MarketingSettings | "whatsapp_access_token" | "instagram_access_token", string>>) =>
+  saveSettings: (body: Partial<Record<Exclude<keyof MarketingSettings, "webhooks" | "meta_webhook_ready" | "ai_key_set" | "ai_model" | "whatsapp_access_token_set" | "instagram_access_token_set"> | "whatsapp_access_token" | "instagram_access_token", string>>) =>
     put<Ok<MarketingSettings>>("/settings", body),
 };

@@ -8,11 +8,12 @@ import { useCallback, useEffect, useState } from "react";
 
 type Notice = { ok: boolean; text: string } | null;
 
-type StepDraft = { delay: string; key: string; body_params: string[]; header_media_url: string };
+type StepDraft = { delay: string; key: string; body_params: string[]; header_media_url: string; link_url: string };
 type Draft = { id?: number; name: string; trigger_source: string; active: boolean; steps: StepDraft[] };
 
 const MAX_STEPS = 10;
 const MAX_DELAY_HOURS = 720;
+const URL_PATTERN = /^https?:\/\/\S+\.\S+$/i;
 
 const card = "rounded-[10px] bg-white p-6 shadow-1 dark:bg-gray-dark";
 const inputCls =
@@ -52,7 +53,7 @@ function dayLabel(hours: number): string {
   return rest ? `Day ${days} · ${rest}h` : `Day ${days}`;
 }
 
-const emptyStep = (delay = "24"): StepDraft => ({ delay, key: "", body_params: [], header_media_url: "" });
+const emptyStep = (delay = "24"): StepDraft => ({ delay, key: "", body_params: [], header_media_url: "", link_url: "" });
 
 const toDraft = (s: Sequence): Draft => ({
   id: s.id,
@@ -64,6 +65,7 @@ const toDraft = (s: Sequence): Draft => ({
     key: templateKey({ name: step.template_name, language: step.template_language }),
     body_params: step.body_params ?? [],
     header_media_url: step.header_media_url ?? "",
+    link_url: step.link_url ?? "",
   })),
 });
 
@@ -360,6 +362,9 @@ function SequenceEditor({
       if (Array.from({ length: t.param_count }, (_, j) => s.body_params[j] ?? "").some((p) => !p.trim()))
         return `Message ${n}: fill in every template value.`;
       if (t.header_format === "IMAGE" && !s.header_media_url.trim()) return `Message ${n}: add the header image link.`;
+      if (t.has_tracked_button && !s.link_url.trim()) return `Message ${n}: add the page the button opens.`;
+      if (t.has_tracked_button && !URL_PATTERN.test(s.link_url.trim()))
+        return `Message ${n}: the button link must be a full web address starting with https://`;
     }
     return null;
   })();
@@ -374,6 +379,7 @@ function SequenceEditor({
         template_language: t.language,
         body_params: Array.from({ length: t.param_count }, (_, j) => (s.body_params[j] ?? "").trim()),
         header_media_url: t.header_format === "IMAGE" ? s.header_media_url.trim() : null,
+        link_url: t.has_tracked_button ? s.link_url.trim() : null,
       };
     });
 
@@ -530,6 +536,23 @@ function SequenceEditor({
                     className={inputCls}
                   />
                   <p className={hintCls}>This template starts with a picture. Paste a public link to a JPG or PNG.</p>
+                </div>
+              )}
+
+              {t?.has_tracked_button && (
+                <div className="mt-4">
+                  <label className={labelCls}>Button link</label>
+                  <input
+                    type="url"
+                    value={step.link_url}
+                    onChange={(e) => updateStep(i, { link_url: e.target.value })}
+                    placeholder="https://www.healingourth.com/products/…"
+                    className={inputCls}
+                  />
+                  <p className={hintCls}>
+                    The page the template&apos;s button opens, e.g. a product page. Each person gets their own tracked link to it, so you can
+                    see who clicked.
+                  </p>
                 </div>
               )}
             </li>

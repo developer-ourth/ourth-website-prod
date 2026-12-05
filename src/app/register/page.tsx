@@ -24,6 +24,7 @@ function RegisterForm() {
   const [isBusiness, setIsBusiness] = useState(false);
   const [businessName, setBusinessName] = useState("");
   const [gstin, setGstin] = useState("");
+  const [whatsappOptIn, setWhatsappOptIn] = useState(false);
 
   useEffect(() => {
     if (!isLoading && user) {
@@ -65,7 +66,8 @@ function RegisterForm() {
         phone.trim() || undefined,
         isBusiness ? "vendor" : "consumer",
         isBusiness ? (gstin.trim() || undefined) : undefined,
-        isBusiness ? (businessName.trim() || undefined) : undefined
+        isBusiness ? (businessName.trim() || undefined) : undefined,
+        phone.trim() !== "" && whatsappOptIn
       );
       setToken(res.data.token);
       // Store user then redirect
@@ -189,6 +191,21 @@ function RegisterForm() {
                 className="w-full rounded-[5px] border-[1.5px] border-black bg-[#FAF8F3] px-4 py-3 text-black outline-none transition focus:ring-2 focus:ring-[#25784C] font-['IBM_Plex_Sans']"
               />
             </div>
+
+            {phone.trim() !== "" && (
+              <div className="flex items-start gap-2 py-1">
+                <input
+                  type="checkbox"
+                  id="whatsappOptIn"
+                  checked={whatsappOptIn}
+                  onChange={(e) => setWhatsappOptIn(e.target.checked)}
+                  className="mt-0.5 h-4 w-4 shrink-0 rounded border-black text-black focus:ring-black accent-[#25784C] cursor-pointer"
+                />
+                <label htmlFor="whatsappOptIn" className="text-sm font-bold text-[#444444] cursor-pointer select-none font-['IBM_Plex_Sans']">
+                  Send me offers and reorder reminders on WhatsApp
+                </label>
+              </div>
+            )}
 
             <div className="flex items-center gap-2 py-1">
               <input

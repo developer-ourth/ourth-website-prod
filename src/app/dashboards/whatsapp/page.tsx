@@ -13,6 +13,7 @@ const QUICK_LINKS = [
   { href: "/dashboards/whatsapp/sequences", label: "Follow-ups", icon: "⏱️" },
   { href: "/dashboards/whatsapp/links", label: "Instagram Links", icon: "🔗" },
   { href: "/dashboards/whatsapp/automation", label: "Auto-replies", icon: "🤖" },
+  { href: "/dashboards/whatsapp/automated-messages", label: "Automated messages", icon: "🔔" },
   { href: "/dashboards/whatsapp/settings", label: "Settings", icon: "⚙️" },
 ];
 
@@ -20,6 +21,7 @@ const STAGE_ORDER = Object.keys(STAGE_LABELS);
 const stageLabel = (key: string) => (STAGE_LABELS as Record<string, string>)[key] ?? key;
 const sourceLabel = (key: string | null) => (key ? SOURCE_LABELS[key] ?? key : "Unknown");
 const fmt = (n: number) => n.toLocaleString("en-IN");
+const rupees = (n: number) => `₹${Math.round(n).toLocaleString("en-IN")}`;
 
 function BarList({ title, rows }: { title: string; rows: { key: string; label: string; count: number }[] }) {
   const total = rows.reduce((sum, r) => sum + r.count, 0);
@@ -128,6 +130,17 @@ export default function WhatsAppOverviewPage() {
                   iconBg="bg-teal-100"
                   className="col-span-2"
                 />
+                <StatCard label="Link clicks (30 days)" value={fmt(summary.clicks_30d ?? 0)} icon="👆" iconBg="bg-blue-100" />
+                <div title="Paid orders within 7 days of a WhatsApp message or link click" className="cursor-help">
+                  <StatCard
+                    label="Revenue from WhatsApp (30 days)"
+                    value={rupees(summary.whatsapp_revenue_30d?.revenue ?? 0)}
+                    subValue={`${fmt(summary.whatsapp_revenue_30d?.orders ?? 0)} order${summary.whatsapp_revenue_30d?.orders === 1 ? "" : "s"}`}
+                    icon="💰"
+                    iconBg="bg-green-100"
+                    className="h-full"
+                  />
+                </div>
               </div>
 
               <div className="grid gap-6 lg:grid-cols-3">

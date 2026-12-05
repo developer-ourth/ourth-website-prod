@@ -76,6 +76,9 @@ export default function CartPage() {
   const [greenPointsBalance, setGreenPointsBalance] = useState(0);
   const [useGreenPoints, setUseGreenPoints] = useState(false);
 
+  // WhatsApp marketing consent (order updates are sent regardless)
+  const [whatsappOptIn, setWhatsappOptIn] = useState(false);
+
   useEffect(() => {
     getActiveCoupons()
       .then((res) => {
@@ -207,6 +210,7 @@ export default function CartPage() {
         order_type: user?.role === "vendor" ? "b2b" : "b2c",
         source: "website",
         use_green_points: useGreenPoints,
+        whatsapp_opt_in: whatsappOptIn,
       });
 
       const orderId = res.data.id;
@@ -1064,6 +1068,24 @@ export default function CartPage() {
 
                   {/* Dashed Line */}
                   <div className="border-t-[1.5px] border-dashed border-black my-4" />
+
+                  {/* WhatsApp: optional marketing opt-in + order-update notice */}
+                  <div className="w-full bg-[#FAF8F3] rounded-[20px] p-4 border border-black/10 flex flex-col gap-2">
+                    <label className="flex items-start gap-2.5 cursor-pointer select-none">
+                      <input
+                        type="checkbox"
+                        checked={whatsappOptIn}
+                        onChange={(e) => setWhatsappOptIn(e.target.checked)}
+                        className="mt-1 w-4 h-4 shrink-0 accent-[#25784C] cursor-pointer"
+                      />
+                      <span className="text-[15px] font-semibold text-black" style={{ fontFamily: "'IBM Plex Sans', sans-serif" }}>
+                        Send me offers and reorder reminders on WhatsApp
+                      </span>
+                    </label>
+                    <p className="text-[13px] text-gray-600 pl-[26px]" style={{ fontFamily: "'IBM Plex Sans', sans-serif" }}>
+                      Order updates will be sent on WhatsApp to your delivery number.
+                    </p>
+                  </div>
 
                   {checkoutError && (
                     <div className="rounded-[5px] bg-red-50 border border-red-500 px-4 py-3 text-sm text-red-600">

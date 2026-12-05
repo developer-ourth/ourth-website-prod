@@ -3,6 +3,7 @@
 import { DashboardGuard } from "@/components/ui/dashboard-guard";
 import { useAuth } from "@/contexts/auth-context";
 import {
+  AUTOMATION_LABELS,
   marketingApi,
   SOURCE_LABELS,
   STAGE_LABELS,
@@ -278,14 +279,32 @@ function Bubble({ m, showChannel }: { m: Message; showChannel: boolean }) {
   const sender = out ? m.sent_by ?? (m.campaign ? `Campaign: ${m.campaign}` : m.automated ? "Bot" : null) : null;
   const typeLabel = m.type === "text" || m.type === "comment" ? null : TYPE_LABELS[m.type] ?? m.type;
   const commentLabel = m.type === "comment" ? (out ? "replied to a comment" : "commented on a post") : null;
+  const aiBadge = out && m.ai;
+  const automationLabel = out && m.automation ? AUTOMATION_LABELS[m.automation] ?? m.automation : null;
 
   return (
     <div className={`flex ${out ? "justify-end" : "justify-start"}`}>
       <div className={`flex max-w-[85%] flex-col sm:max-w-[70%] ${out ? "items-end" : "items-start"}`}>
         <div className={`rounded-2xl px-3.5 py-2 text-sm text-dark shadow-1 dark:text-white ${color} ${m.status === "failed" ? "ring-1 ring-red" : ""}`}>
-          {(showChannel || typeLabel || commentLabel) && (
+          {(showChannel || typeLabel || commentLabel || aiBadge || automationLabel) && (
             <p className="mb-1 flex flex-wrap items-center gap-1.5 text-[11px] font-medium text-dark-4 dark:text-dark-6">
               {showChannel && <ChannelBadge channel={m.channel} />}
+              {aiBadge && (
+                <span
+                  className="rounded bg-blue-100 px-1.5 py-0.5 text-[10px] font-bold leading-none text-blue-700 dark:bg-blue-900/40 dark:text-blue-300"
+                  title="Written by the AI sales assistant"
+                >
+                  AI
+                </span>
+              )}
+              {automationLabel && (
+                <span
+                  className="rounded bg-white/70 px-1.5 py-0.5 text-[10px] font-bold leading-none text-dark-4 dark:bg-white/10 dark:text-dark-6"
+                  title="Sent automatically (Automated messages)"
+                >
+                  {automationLabel}
+                </span>
+              )}
               {commentLabel && <span>💬 {commentLabel}</span>}
               {typeLabel && <span>{typeLabel}</span>}
             </p>

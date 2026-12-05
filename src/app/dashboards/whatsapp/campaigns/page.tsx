@@ -48,6 +48,8 @@ const SOURCES = Object.keys(SOURCE_LABELS).filter((s) => s !== "any");
 
 const SAMPLE_FIRST_NAME = "Riya";
 const SAMPLE_FULL_NAME = "Riya Sharma";
+const TRACKED_BUTTON_URL = "https://www.healingourth.com/r/{{1}}";
+const URL_PATTERN = /^https?:\/\/\S+\.\S+$/i;
 
 function errorText(e: unknown, fallback: string): string {
   const err = e as { status?: number; message?: string; body?: { errors?: Record<string, string[]> } } | null;
@@ -263,6 +265,7 @@ function CampaignsView() {
                     <th className={`${th} text-right`}>Recipients</th>
                     <th className={`${th} text-right`}>Delivered</th>
                     <th className={`${th} text-right`}>Read</th>
+                    <th className={`${th} text-right`}>Clicked</th>
                     <th className={`${th} text-right`}>Replied</th>
                     <th className={`${th} text-right`}>Orders</th>
                     <th className={`${th} text-right`}>Revenue</th>
@@ -287,6 +290,7 @@ function CampaignsView() {
                         <td className={`${td} text-right`}>{total.toLocaleString("en-IN")}</td>
                         <td className={`${td} text-right`}>{s ? pct(s.delivered, total) : "—"}</td>
                         <td className={`${td} text-right`}>{s ? pct(s.read, total) : "—"}</td>
+                        <td className={`${td} text-right`}>{s && (c.link_url || s.clicked > 0) ? s.clicked : "—"}</td>
                         <td className={`${td} text-right`}>{s?.replied ?? "—"}</td>
                         <td className={`${td} text-right`}>{s?.orders ?? "—"}</td>
                         <td className={`${td} text-right`}>{s ? rupees(s.revenue) : "—"}</td>
@@ -372,6 +376,14 @@ function CampaignDetail({ id, onBack }: { id: number; onBack: () => void }) {
                 <p className="mt-1 text-sm text-dark-4 dark:text-dark-6">
                   Template <span className="font-mono">{campaign.template_name}</span> ({campaign.template_language})
                 </p>
+                {campaign.link_url && (
+                  <p className="mt-1 text-sm text-dark-4 dark:text-dark-6">
+                    Button opens{" "}
+                    <a href={campaign.link_url} target="_blank" rel="noopener noreferrer" className="break-all font-medium text-primary hover:underline dark:text-green-light">
+                      {campaign.link_url}
+                    </a>
+                  </p>
+                )}
                 <p className="mt-1 text-xs text-dark-4 dark:text-dark-6">
                   {campaign.scheduled_at && <>Scheduled: {fmtDate(campaign.scheduled_at)} · </>}
                   Started: {fmtDate(campaign.started_at)} · Finished: {fmtDate(campaign.finished_at)}
@@ -395,7 +407,7 @@ function CampaignDetail({ id, onBack }: { id: number; onBack: () => void }) {
             )}
           </div>
 
-          {campaign.stats && <Funnel stats={campaign.stats} />}
+          {campaign.stats && <Funnel stats={campaign.stats} tracked={!!campaign.link_url || campaign.stats.clicked > 0} />}
 
           <div className={card}>
             <h3 className="mb-1 text-lg font-bold text-dark dark:text-white">Recipients</h3>
@@ -451,14 +463,16 @@ function CampaignDetail({ id, onBack }: { id: number; onBack: () => void }) {
   );
 }
 
-function Funnel({ stats }: { stats: CampaignStats }) {
-  const steps: [string, number][] = [
-    ["Recipients", stats.recipients],
-    ["Sent", stats.sent],
-    ["Delivered", stats.delivered],
-    ["Read", stats.read],
-    ["Replied", stats.replied],
-    ["Orders", stats.orders],
+function Funnel({ stats, tracked }: { stats: CampaignStats; tracked: boolean }) {
+  // [label, value, rate shown in brackets]; click rate is measured against delivered messages
+  const steps: [string, number, string][] = [
+    ["Recipients", stats.recipients, pct(stats.recipients, stats.recipients)],
+    ["Sent", stats.sent, pct(stats.sent, stats.recipients)],
+    ["Delivered", stats.delivered, pct(stats.delivered, stats.recipients)],
+    ["Read", stats.read, pct(stats.read, stats.recipients)],
+    ...(tracked ? [["Clicked", stats.clicked, `${pct(stats.clicked, stats.delivered)} of delivered`] as [string, number, string]] : []),
+    ["Replied", stats.replied, pct(stats.replied, stats.recipients)],
+    ["Orders", stats.orders, pct(stats.orders, stats.recipients)],
   ];
 
   return (
@@ -466,14 +480,14 @@ function Funnel({ stats }: { stats: CampaignStats }) {
       <div className={`${card} lg:col-span-2`}>
         <h3 className="mb-4 text-lg font-bold text-dark dark:text-white">How it went</h3>
         <div className="space-y-3">
-          {steps.map(([label, value]) => {
+          {steps.map(([label, value, rate]) => {
             const share = stats.recipients > 0 ? Math.min(100, (value / stats.recipients) * 100) : 0;
             return (
               <div key={label}>
                 <div className="mb-1 flex items-baseline justify-between text-sm">
                   <span className="font-medium text-dark dark:text-white">{label}</span>
                   <span className="text-dark-4 dark:text-dark-6">
-                    {value.toLocaleString("en-IN")} <span className="text-xs">({pct(value, stats.recipients)})</span>
+                    {value.toLocaleString("en-IN")} <span className="text-xs">({rate})</span>
                   </span>
                 </div>
                 <div className="h-2.5 w-full rounded-full bg-gray-2 dark:bg-dark-2">
@@ -484,6 +498,7 @@ function Funnel({ stats }: { stats: CampaignStats }) {
           })}
         </div>
         <p className="mt-4 text-xs text-dark-4 dark:text-dark-6">
+          {tracked && "Clicks count each person who tapped the button at least once. "}
           Replies count if the person wrote back within 3 days; orders count paid orders within 7 days.
           {stats.queued > 0 && ` ${stats.queued.toLocaleString("en-IN")} still waiting to send.`}
           {stats.failed > 0 && ` ${stats.failed.toLocaleString("en-IN")} could not be delivered.`}
@@ -537,6 +552,7 @@ function NewCampaignForm({
   const [chosenKey, setChosenKey] = useState("");
   const [params, setParams] = useState<string[]>([]);
   const [headerUrl, setHeaderUrl] = useState("");
+  const [linkUrl, setLinkUrl] = useState("");
 
   const [stages, setStages] = useState<Stage[]>(DEFAULT_STAGES);
   const [sources, setSources] = useState<string[]>([]);
@@ -566,6 +582,7 @@ function NewCampaignForm({
   );
   const template = templates.find((t) => templateKey(t) === chosenKey && t.status === "APPROVED") ?? null;
   const needsImage = template?.header_format === "IMAGE";
+  const tracked = !!template?.has_tracked_button;
   const hasApproved = templates.some((t) => t.status === "APPROVED");
 
   const chooseTemplate = (key: string) => {
@@ -621,10 +638,19 @@ function NewCampaignForm({
         ? "Add the header image link."
         : null;
 
+  // Only campaigns send the button link (the test endpoint doesn't take one)
+  const linkProblem = !tracked
+    ? null
+    : !linkUrl.trim()
+      ? "Add the page the button opens."
+      : !URL_PATTERN.test(linkUrl.trim())
+        ? "The button link must be a full web address starting with https://"
+        : null;
+
   const launchProblem = !name.trim()
     ? "Give the campaign a name."
-    : messageProblem
-      ? messageProblem
+    : messageProblem || linkProblem
+      ? messageProblem || linkProblem
       : when === "schedule" && (!sendAt || new Date(sendAt) <= new Date())
         ? "Pick a date and time in the future."
         : previewing || !preview
@@ -645,7 +671,8 @@ function NewCampaignForm({
     setTesting(true);
     setTestNotice(null);
     try {
-      const res = await marketingApi.testCampaign({ phone: testPhone.trim(), ...messageFields() });
+      // The tracked button falls back to the shop home page if no link is entered yet
+      const res = await marketingApi.testCampaign({ phone: testPhone.trim(), ...messageFields(), link_url: tracked && URL_PATTERN.test(linkUrl.trim()) ? linkUrl.trim() : null });
       setTestNotice({ ok: res.success, text: res.message });
     } catch (e) {
       setTestNotice({ ok: false, text: errorText(e, "Could not send the test message.") });
@@ -669,6 +696,7 @@ function NewCampaignForm({
       await marketingApi.createCampaign({
         name: name.trim(),
         ...messageFields(),
+        link_url: tracked ? linkUrl.trim() : null,
         audience,
         // datetime-local is the browser's local time; toISOString converts it to UTC for the server
         send_at: when === "schedule" ? new Date(sendAt).toISOString() : null,
@@ -760,6 +788,27 @@ function NewCampaignForm({
                     />
                     <p className={hintCls}>This template starts with a picture. Paste a public link to a JPG or PNG.</p>
                   </div>
+                )}
+                {tracked ? (
+                  <div>
+                    <label className={labelCls}>Button link</label>
+                    <input
+                      type="url"
+                      value={linkUrl}
+                      onChange={(e) => setLinkUrl(e.target.value)}
+                      placeholder="https://www.healingourth.com/products/…"
+                      className={inputCls}
+                    />
+                    <p className={hintCls}>
+                      The page the template&apos;s button opens, e.g. a product page. Each person gets their own tracked link to it, so you
+                      can see who clicked.
+                    </p>
+                  </div>
+                ) : (
+                  <p className="text-xs text-dark-4 dark:text-dark-6">
+                    To count clicks, add a URL button with the address{" "}
+                    <span className="break-all font-mono">{TRACKED_BUTTON_URL}</span> to this template in WhatsApp Manager.
+                  </p>
                 )}
               </div>
               <div>

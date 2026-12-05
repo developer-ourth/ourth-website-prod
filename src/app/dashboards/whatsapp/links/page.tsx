@@ -7,18 +7,21 @@ import { useCallback, useEffect, useState } from "react";
 // ── Shared bits ─────────────────────────────────────────────────────────────
 
 type Notice = { ok: boolean; text: string } | null;
-type Draft = { id?: number; name: string; channel: string; code: string; prefill_text: string; active: boolean };
+type Draft = { id?: number; name: string; channel: string; code: string; prefill_text: string; welcome_text: string; active: boolean };
 
 const CHANNEL_LABELS: Record<string, string> = {
   instagram_bio: "Instagram bio",
-  instagram_story: "Story",
-  instagram_post: "Post",
-  instagram_ad: "Ad",
+  instagram_story: "Instagram story",
+  instagram_post: "Instagram post",
+  instagram_ad: "Instagram ad",
   influencer: "Influencer",
+  packaging: "Packaging QR",
+  website_popup: "Website pop-up",
   other: "Other",
 };
 const DEFAULT_CHANNELS = Object.keys(CHANNEL_LABELS);
 const DEFAULT_MESSAGE = "Hi OURTH! I saw your Instagram and want to know more 🌿";
+const WELCOME_MAX = 1000;
 const CODE_PATTERN = /^[A-Za-z0-9]{3,16}$/;
 // The backend appends " (ref CODE)" to the message; strip it so it isn't edited by hand
 const REF_TAG = /\s*\(ref [A-Za-z0-9]+\)\s*$/;
@@ -46,6 +49,17 @@ function errorText(e: unknown, fallback: string): string {
 
 const channelLabel = (c: string) => CHANNEL_LABELS[c] ?? c;
 const conversion = (l: TrackedLink) => (l.clicks > 0 ? `${((l.customers / l.clicks) * 100).toFixed(1)}%` : "—");
+const shortUrl = (url: string) => url.replace(/^https?:\/\/(www\.)?/, "");
+
+/** Starts a browser download of `href` (a data: or blob: URL). */
+function downloadFile(href: string, fileName: string) {
+  const a = document.createElement("a");
+  a.href = href;
+  a.download = fileName;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+}
 
 function NoticeBar({ notice }: { notice: Notice }) {
   if (!notice) return null;
@@ -80,6 +94,110 @@ function Toggle({ on, onChange, disabled, label }: { on: boolean; onChange: () =
   );
 }
 
+/** QR code of the short link, with PNG and SVG downloads. */
+function QrModal({ link, onClose }: { link: TrackedLink; onClose: () => void }) {
+  const [png, setPng] = useState<string | null>(null);
+  const [error, setError] = useState("");
+  const [makingSvg, setMakingSvg] = useState(false);
+  const fileBase = `ourth-${link.code.toLowerCase()}-qr`;
+
+  useEffect(() => {
+    let stale = false;
+    setPng(null);
+    setError("");
+    import("qrcode")
+      .then((QRCode) => QRCode.toDataURL(link.share_url, { width: 1024, margin: 2 }))
+      .then((url) => {
+        if (!stale) setPng(url);
+      })
+      .catch(() => {
+        if (!stale) setError("Could not make the QR code.");
+      });
+    return () => {
+      stale = true;
+    };
+  }, [link.share_url]);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
+
+  const downloadSvg = async () => {
+    setMakingSvg(true);
+    setError("");
+    try {
+      const QRCode = await import("qrcode");
+      const svg = await QRCode.toString(link.share_url, { type: "svg", margin: 2 });
+      const url = URL.createObjectURL(new Blob([svg], { type: "image/svg+xml" }));
+      downloadFile(url, `${fileBase}.svg`);
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch {
+      setError("Could not make the SVG file.");
+    } finally {
+      setMakingSvg(false);
+    }
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4" onClick={onClose}>
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label={`QR code for ${link.name}`}
+        onClick={(e) => e.stopPropagation()}
+        className="max-h-[90vh] w-full max-w-sm overflow-y-auto rounded-2xl bg-white p-6 shadow-2xl dark:bg-gray-dark"
+      >
+        <div className="mb-4 flex items-center justify-between gap-3 border-b border-stroke pb-3 dark:border-dark-3">
+          <h3 className="truncate text-base font-bold text-dark dark:text-white">QR code · {link.name}</h3>
+          <button
+            onClick={onClose}
+            className="rounded-lg p-1 text-dark-4 hover:bg-gray-100 hover:text-dark dark:hover:bg-dark-2 dark:hover:text-white"
+            aria-label="Close"
+          >
+            ✕
+          </button>
+        </div>
+
+        {/* Always on white, so it scans in dark mode too */}
+        <div className="mx-auto flex aspect-square w-full max-w-[16rem] items-center justify-center rounded-lg bg-white">
+          {png ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img src={png} alt={`QR code for ${shortUrl(link.share_url)}`} className="h-full w-full" />
+          ) : (
+            !error && <div className="h-10 w-10 animate-spin rounded-full border-4 border-primary border-t-transparent" />
+          )}
+        </div>
+        <p className="mt-2 text-center font-mono text-sm text-dark dark:text-white">{shortUrl(link.share_url)}</p>
+        {!link.active && (
+          <p className="mt-2 text-center text-xs font-medium text-yellow-dark-2 dark:text-yellow-300">
+            ⚠ This link is switched off: scanning it opens the shop instead of WhatsApp.
+          </p>
+        )}
+
+        {error && (
+          <div className="mt-4">
+            <NoticeBar notice={{ ok: false, text: error }} />
+          </div>
+        )}
+
+        <div className="mt-5 flex flex-wrap justify-center gap-2">
+          <button onClick={() => png && downloadFile(png, `${fileBase}.png`)} disabled={!png} className={btnPrimary}>
+            Download PNG
+          </button>
+          <button onClick={downloadSvg} disabled={makingSvg} className={btnOutline}>
+            {makingSvg ? "Making…" : "Download SVG"}
+          </button>
+        </div>
+        <p className={`${hintCls} text-center`}>For packaging print, use the SVG.</p>
+      </div>
+    </div>
+  );
+}
+
 // ── Page ────────────────────────────────────────────────────────────────────
 
 export default function WhatsAppLinksPage() {
@@ -98,6 +216,8 @@ function LinksView() {
   const [busyId, setBusyId] = useState<number | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [copied, setCopied] = useState<string | null>(null);
+  const [qrLink, setQrLink] = useState<TrackedLink | null>(null);
+  const closeQr = useCallback(() => setQrLink(null), []);
 
   const load = useCallback(async () => {
     try {
@@ -130,7 +250,8 @@ function LinksView() {
     setNotice(null);
     try {
       const res = await marketingApi.saveLink(
-        { name: l.name, channel: l.channel, code: l.code, prefill_text: l.prefill_text, active: !l.active },
+        // Every field is sent back, or the server would clear the welcome message
+        { name: l.name, channel: l.channel, code: l.code, prefill_text: l.prefill_text, welcome_text: l.welcome_text, active: !l.active },
         l.id,
       );
       setLinks((list) => list.map((x) => (x.id === l.id ? { ...x, ...res.data, leads: x.leads, customers: x.customers } : x)));
@@ -158,12 +279,20 @@ function LinksView() {
 
   const startNew = () => {
     setNotice(null);
-    setDraft({ name: "", channel: channels[0] ?? "instagram_bio", code: "", prefill_text: "", active: true });
+    setDraft({ name: "", channel: channels[0] ?? "instagram_bio", code: "", prefill_text: "", welcome_text: "", active: true });
   };
 
   const startEdit = (l: TrackedLink) => {
     setNotice(null);
-    setDraft({ id: l.id, name: l.name, channel: l.channel, code: l.code, prefill_text: l.prefill_text.replace(REF_TAG, ""), active: l.active });
+    setDraft({
+      id: l.id,
+      name: l.name,
+      channel: l.channel,
+      code: l.code,
+      prefill_text: l.prefill_text.replace(REF_TAG, ""),
+      welcome_text: l.welcome_text ?? "",
+      active: l.active,
+    });
   };
 
   return (
@@ -172,8 +301,8 @@ function LinksView() {
         <div className="max-w-2xl">
           <h1 className="text-2xl font-bold text-dark dark:text-white">🔗 WhatsApp Links for Instagram</h1>
           <p className="text-sm text-dark-4 dark:text-dark-6">
-            Put a short link in your Instagram bio or stories, or give one to an influencer. Tapping it opens a WhatsApp chat with us, and
-            every click, and every lead and customer it brings, is counted here.
+            Put a short link in your Instagram bio or stories, give one to an influencer, or print its QR code on your packaging. Tapping
+            it opens a WhatsApp chat with us, and every click, and every lead and customer it brings, is counted here.
           </p>
         </div>
         {!draft && (
@@ -228,11 +357,18 @@ function LinksView() {
                 <tbody>
                   {links.map((l) => (
                     <tr key={l.id} className="border-b border-stroke/50 align-top dark:border-dark-3/50">
-                      <td className={`${td} font-semibold text-dark dark:text-white`}>{l.name}</td>
+                      <td className={`${td} font-semibold text-dark dark:text-white`}>
+                        {l.name}
+                        {l.welcome_text && (
+                          <p className="mt-0.5 text-[11px] font-normal text-dark-5 dark:text-dark-6" title={l.welcome_text}>
+                            + welcome message
+                          </p>
+                        )}
+                      </td>
                       <td className={`${td} whitespace-nowrap`}>{channelLabel(l.channel)}</td>
                       <td className={td}>
                         <div className="flex items-center gap-2">
-                          <span className="whitespace-nowrap font-mono text-sm text-dark dark:text-white">{l.share_url.replace(/^https?:\/\/(www\.)?/, "")}</span>
+                          <span className="whitespace-nowrap font-mono text-sm text-dark dark:text-white">{shortUrl(l.share_url)}</span>
                           <button type="button" onClick={() => copy(l.share_url, `share-${l.id}`)} className={btnSmall}>
                             {copied === `share-${l.id}` ? "✓ Copied" : "Copy"}
                           </button>
@@ -261,6 +397,9 @@ function LinksView() {
                       </td>
                       <td className={`${td} whitespace-nowrap text-right`}>
                         <div className="inline-flex gap-2">
+                          <button onClick={() => setQrLink(l)} className={btnSmall} title="QR code for print and packaging">
+                            QR
+                          </button>
                           <button onClick={() => startEdit(l)} className={btnSmall}>
                             Edit
                           </button>
@@ -285,6 +424,8 @@ function LinksView() {
           </p>
         </div>
       )}
+
+      {qrLink && <QrModal link={qrLink} onClose={closeQr} />}
     </div>
   );
 }
@@ -325,6 +466,7 @@ function LinkForm({
           channel: draft.channel,
           code: code || undefined,
           prefill_text: draft.prefill_text.trim() || undefined,
+          welcome_text: draft.welcome_text.trim() || null,
           active: draft.active,
         },
         draft.id,
@@ -404,6 +546,21 @@ function LinkForm({
             This text is already typed in WhatsApp when they tap the link. A short tag like{" "}
             <span className="font-mono">(ref {(code || "CODE").toUpperCase()})</span> is added at the end automatically; it&apos;s how we
             know which link they came from, so it must stay in the message.
+          </p>
+        </div>
+        <div className="md:col-span-2">
+          <label className={labelCls}>Welcome message (optional)</label>
+          <textarea
+            rows={3}
+            maxLength={WELCOME_MAX}
+            value={draft.welcome_text}
+            onChange={(e) => setDraft({ ...draft, welcome_text: e.target.value })}
+            placeholder="Thanks for scanning! Use GREEN10 for 10% off 🌿"
+            className={inputCls}
+          />
+          <p className={hintCls}>
+            Sent on their first message through this link, e.g. &lsquo;Thanks for scanning! Use GREEN10 for 10% off&rsquo;.{" "}
+            <span className="font-mono">{"{first_name}"}</span> works.
           </p>
         </div>
       </div>
