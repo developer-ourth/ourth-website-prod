@@ -1062,6 +1062,14 @@ export function updateProfileApi(data: any) {
   });
 }
 
+/** Signs out every other device; this session stays signed in. */
+export function changePasswordApi(current_password: string, password: string, password_confirmation: string) {
+  return request<{ success: boolean; message: string }>("/me/password", {
+    method: "PUT",
+    body: JSON.stringify({ current_password, password, password_confirmation }),
+  });
+}
+
 export function deleteAccountApi() {
   return request<{ success: boolean; message: string }>("/me/account", {
     method: "DELETE",

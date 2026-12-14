@@ -36,6 +36,8 @@ interface AuthContextValue {
   loginWithGoogleToken: (idToken: string) => Promise<void>;
   loginWithOtp: (identifier: string, otp: string, type: "email" | "phone") => Promise<any>;
   logout: () => Promise<void>;
+  /** Apply profile edits (e.g. new name) to the signed-in user without a reload. */
+  updateUser: (changes: Partial<Pick<AuthUser, "name" | "email">>) => void;
   isLoading: boolean;
 }
 
@@ -80,6 +82,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         setUser(null);
       })
       .finally(() => setIsLoading(false));
+  }, []);
+
+  const updateUser = useCallback((changes: Partial<Pick<AuthUser, "name" | "email">>) => {
+    setUser((prev) => {
+      if (!prev) return prev;
+      const next = { ...prev, ...changes };
+      localStorage.setItem(USER_KEY, JSON.stringify(next));
+      return next;
+    });
   }, []);
 
   const login = useCallback(async (email: string, password: string) => {
@@ -166,7 +177,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   return (
-    <AuthContext.Provider value={{ user, login, loginWithGoogleToken, loginWithOtp, logout, isLoading }}>
+    <AuthContext.Provider value={{ user, login, loginWithGoogleToken, loginWithOtp, logout, updateUser, isLoading }}>
       {children}
     </AuthContext.Provider>
   );
