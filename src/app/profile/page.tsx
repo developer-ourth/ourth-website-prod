@@ -1,154 +1,249 @@
 "use client";
 
+// The signed-in user's own profile: details from /me/profile, editable, plus password change.
 import Breadcrumb from "@/components/Breadcrumbs/Breadcrumb";
-import Image from "next/image";
+import { useAuth } from "@/contexts/auth-context";
+import { changePasswordApi, getProfileApi, updateProfileApi } from "@/lib/api";
+import { useRouter } from "next/navigation";
+import { useEffect, useState, type FormEvent } from "react";
 
-import { useState } from "react";
-import { CameraIcon } from "./_components/icons";
-import { SocialAccounts } from "./_components/social-accounts";
+interface Profile {
+  id: number;
+  name: string;
+  email: string;
+  phone: string | null;
+  role: string;
+  status: string | null;
+  business_name: string | null;
+  gstin: string | null;
+  created_at: string | null;
+}
+
+const card = "rounded-[10px] bg-white p-6 shadow-1 dark:bg-gray-dark dark:shadow-card";
+const inputCls =
+  "w-full rounded-lg border border-stroke bg-transparent px-3 py-2 text-sm text-dark outline-none focus:border-primary disabled:cursor-default disabled:border-transparent disabled:px-0 dark:border-dark-3 dark:text-white";
+const labelCls = "mb-1 block text-sm font-medium text-dark-4 dark:text-dark-6";
+const btnPrimary =
+  "rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-white transition hover:bg-primary/90 disabled:opacity-50";
+const btnSecondary =
+  "rounded-lg border border-stroke px-4 py-2 text-sm font-semibold text-dark transition hover:bg-gray-2 dark:border-dark-3 dark:text-white dark:hover:bg-dark-2";
+
+const ROLE_LABELS: Record<string, string> = {
+  admin: "Admin",
+  marketing: "Marketing",
+  vendor: "Business customer",
+  consumer: "Customer",
+  developer: "Developer",
+};
+
+function errorText(e: unknown, fallback: string): string {
+  const err = e as { message?: string; body?: { errors?: Record<string, string[]>; message?: string } };
+  const first = err?.body?.errors && Object.values(err.body.errors)[0]?.[0];
+  return first || err?.body?.message || err?.message || fallback;
+}
+
+function Notice({ ok, text }: { ok: boolean; text: string }) {
+  return (
+    <p className={`mt-4 rounded-lg px-3 py-2 text-sm ${ok ? "bg-green-100 text-green-800" : "bg-red-100 text-red-800"}`} role="status">
+      {text}
+    </p>
+  );
+}
 
 export default function Page() {
-  const [data, setData] = useState({
-    name: "Danish Heilium",
-    profilePhoto: "/images/user/user-03.png",
-    coverPhoto: "/images/cover/cover-01.png",
-  });
+  const { user, isLoading, updateUser } = useAuth();
+  const router = useRouter();
 
-  const handleChange = (e: any) => {
-    if (e.target.name === "profilePhoto" ) {
-      const file = e.target?.files[0];
+  const [profile, setProfile] = useState<Profile | null>(null);
+  const [loadError, setLoadError] = useState("");
+  const [editing, setEditing] = useState(false);
+  const [form, setForm] = useState({ name: "", email: "", phone: "" });
+  const [saving, setSaving] = useState(false);
+  const [notice, setNotice] = useState<{ ok: boolean; text: string } | null>(null);
 
-      setData({
-        ...data,
-        profilePhoto: file && URL.createObjectURL(file),
-      });
-    } else if (e.target.name === "coverPhoto") {
-      const file = e.target?.files[0];
+  const [pw, setPw] = useState({ current: "", next: "", confirm: "" });
+  const [pwSaving, setPwSaving] = useState(false);
+  const [pwNotice, setPwNotice] = useState<{ ok: boolean; text: string } | null>(null);
 
-      setData({
-        ...data,
-        coverPhoto: file && URL.createObjectURL(file),
-      });
-    } else {
-      setData({
-        ...data,
-        [e.target.name]: e.target.value,
-      });
+  useEffect(() => {
+    if (isLoading) return;
+    if (!user) {
+      router.replace("/login");
+      return;
+    }
+    getProfileApi()
+      .then((res) => {
+        setProfile(res.data);
+        setForm({ name: res.data.name ?? "", email: res.data.email ?? "", phone: res.data.phone ?? "" });
+      })
+      .catch((e) => setLoadError(errorText(e, "Could not load your profile.")));
+  }, [isLoading, user, router]);
+
+  const startEdit = () => {
+    if (!profile) return;
+    setForm({ name: profile.name ?? "", email: profile.email ?? "", phone: profile.phone ?? "" });
+    setNotice(null);
+    setEditing(true);
+  };
+
+  const saveProfile = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!form.name.trim() || !form.email.trim()) {
+      setNotice({ ok: false, text: "Name and email are required." });
+      return;
+    }
+    setSaving(true);
+    setNotice(null);
+    try {
+      const res = await updateProfileApi({ name: form.name.trim(), email: form.email.trim(), phone: form.phone.trim() });
+      setProfile(res.data);
+      updateUser({ name: res.data.name, email: res.data.email });
+      setEditing(false);
+      setNotice({ ok: true, text: "Profile saved." });
+    } catch (err) {
+      setNotice({ ok: false, text: errorText(err, "Could not save your profile.") });
+    } finally {
+      setSaving(false);
     }
   };
+
+  const savePassword = async (e: FormEvent) => {
+    e.preventDefault();
+    if (pw.next.length < 8) {
+      setPwNotice({ ok: false, text: "The new password must be at least 8 characters." });
+      return;
+    }
+    if (pw.next !== pw.confirm) {
+      setPwNotice({ ok: false, text: "The new passwords don't match." });
+      return;
+    }
+    setPwSaving(true);
+    setPwNotice(null);
+    try {
+      const res = await changePasswordApi(pw.current, pw.next, pw.confirm);
+      setPw({ current: "", next: "", confirm: "" });
+      setPwNotice({ ok: true, text: res.message || "Password changed." });
+    } catch (err) {
+      setPwNotice({ ok: false, text: errorText(err, "Could not change your password.") });
+    } finally {
+      setPwSaving(false);
+    }
+  };
+
+  const initials = (profile?.name || user?.name || "?")
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((w) => w[0]?.toUpperCase())
+    .join("");
 
   return (
     <div className="mx-auto w-full max-w-[970px]">
       <Breadcrumb pageName="Profile" />
 
-      <div className="overflow-hidden rounded-[10px] bg-white shadow-1 dark:bg-gray-dark dark:shadow-card">
-        <div className="relative z-20 h-35 md:h-65">
-          <Image
-            src={data?.coverPhoto}
-            alt="profile cover"
-            className="h-full w-full rounded-tl-[10px] rounded-tr-[10px] object-cover object-center"
-            width={970}
-            height={260}
-            style={{
-              width: "auto",
-              height: "auto",
-            }}
-          />
-          <div className="absolute bottom-1 right-1 z-10 xsm:bottom-4 xsm:right-4">
-            <label
-              htmlFor="cover"
-              className="flex cursor-pointer items-center justify-center gap-2 rounded-lg bg-primary px-[15px] py-[5px] text-body-sm font-medium text-white hover:bg-opacity-90"
-            >
-              <input
-                type="file"
-                name="coverPhoto"
-                id="coverPhoto"
-                className="sr-only"
-                onChange={handleChange}
-                accept="image/png, image/jpg, image/jpeg"
-              />
+      {loadError && <Notice ok={false} text={loadError} />}
 
-              <CameraIcon />
+      {!profile && !loadError && <div className={`${card} text-sm text-dark-4 dark:text-dark-6`}>Loading your profile…</div>}
 
-              <span>Edit</span>
-            </label>
-          </div>
-        </div>
-        <div className="px-4 pb-6 text-center lg:pb-8 xl:pb-11.5">
-          <div className="relative z-30 mx-auto -mt-22 h-30 w-full max-w-30 rounded-full bg-white/20 p-1 backdrop-blur sm:h-44 sm:max-w-[176px] sm:p-3">
-            <div className="relative drop-shadow-2">
-              {data?.profilePhoto && (
-                <>
-                  <Image
-                    src={data?.profilePhoto}
-                    width={160}
-                    height={160}
-                    className="overflow-hidden rounded-full"
-                    alt="profile"
-                  />
-
-                  <label
-                    htmlFor="profilePhoto"
-                    className="absolute bottom-0 right-0 flex size-8.5 cursor-pointer items-center justify-center rounded-full bg-primary text-white hover:bg-opacity-90 sm:bottom-2 sm:right-2"
-                  >
-                    <CameraIcon />
-
-                    <input
-                      type="file"
-                      name="profilePhoto"
-                      id="profilePhoto"
-                      className="sr-only"
-                      onChange={handleChange}
-                      accept="image/png, image/jpg, image/jpeg"
-                    />
-                  </label>
-                </>
+      {profile && (
+        <div className="space-y-6">
+          <form onSubmit={saveProfile} className={card}>
+            <div className="mb-6 flex flex-wrap items-center gap-4">
+              <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-full bg-primary text-xl font-bold text-white" aria-hidden="true">
+                {initials}
+              </div>
+              <div className="min-w-0 flex-1">
+                <h2 className="truncate text-xl font-bold text-dark dark:text-white">{profile.name}</h2>
+                <p className="text-sm text-dark-4 dark:text-dark-6">
+                  {ROLE_LABELS[profile.role] ?? profile.role}
+                  {profile.created_at && ` · member since ${new Date(profile.created_at).toLocaleDateString("en-IN", { month: "short", year: "numeric" })}`}
+                </p>
+              </div>
+              {!editing && (
+                <button type="button" onClick={startEdit} className={btnPrimary}>
+                  Edit details
+                </button>
               )}
             </div>
-          </div>
-          <div className="mt-4">
-            <h3 className="mb-1 text-heading-6 font-bold text-dark dark:text-white">
-              {data?.name}
-            </h3>
-            <p className="font-medium">Ui/Ux Designer</p>
-            <div className="mx-auto mb-5.5 mt-5 grid max-w-[370px] grid-cols-3 rounded-[5px] border border-stroke py-[9px] shadow-1 dark:border-dark-3 dark:bg-dark-2 dark:shadow-card">
-              <div className="flex flex-col items-center justify-center gap-1 border-r border-stroke px-4 dark:border-dark-3 xsm:flex-row">
-                <span className="font-medium text-dark dark:text-white">
-                  259
-                </span>
-                <span className="text-body-sm">Posts</span>
+
+            <div className="grid gap-5 sm:grid-cols-2">
+              <div>
+                <label htmlFor="name" className={labelCls}>Full name</label>
+                <input id="name" className={inputCls} value={form.name} disabled={!editing} maxLength={255}
+                  onChange={(e) => setForm({ ...form, name: e.target.value })} />
               </div>
-              <div className="flex flex-col items-center justify-center gap-1 border-r border-stroke px-4 dark:border-dark-3 xsm:flex-row">
-                <span className="font-medium text-dark dark:text-white">
-                  129K
-                </span>
-                <span className="text-body-sm">Followers</span>
+              <div>
+                <label htmlFor="email" className={labelCls}>Email</label>
+                <input id="email" type="email" className={inputCls} value={form.email} disabled={!editing} maxLength={255}
+                  onChange={(e) => setForm({ ...form, email: e.target.value })} />
               </div>
-              <div className="flex flex-col items-center justify-center gap-1 px-4 xsm:flex-row">
-                <span className="font-medium text-dark dark:text-white">
-                  2K
-                </span>
-                <span className="text-body-sm-sm">Following</span>
+              <div>
+                <label htmlFor="phone" className={labelCls}>Phone</label>
+                <input id="phone" type="tel" className={inputCls} value={editing ? form.phone : form.phone || "—"} disabled={!editing} maxLength={20}
+                  onChange={(e) => setForm({ ...form, phone: e.target.value })} />
               </div>
+              <div>
+                <span className={labelCls}>Role</span>
+                <p className="py-2 text-sm text-dark dark:text-white">{ROLE_LABELS[profile.role] ?? profile.role}</p>
+              </div>
+              {profile.business_name && (
+                <div>
+                  <span className={labelCls}>Business</span>
+                  <p className="py-2 text-sm text-dark dark:text-white">{profile.business_name}</p>
+                </div>
+              )}
+              {profile.gstin && (
+                <div>
+                  <span className={labelCls}>GSTIN</span>
+                  <p className="py-2 text-sm text-dark dark:text-white">{profile.gstin}</p>
+                </div>
+              )}
             </div>
 
-            <div className="mx-auto max-w-[720px]">
-              <h4 className="font-medium text-dark dark:text-white">
-                About Me
-              </h4>
-              <p className="mt-4">
-                Lorem ipsum dolor sit amet, consectetur adipiscing elit.
-                Pellentesque posuere fermentum urna, eu condimentum mauris
-                tempus ut. Donec fermentum blandit aliquet. Etiam dictum dapibus
-                ultricies. Sed vel aliquet libero. Nunc a augue fermentum,
-                pharetra ligula sed, aliquam lacus.
-              </p>
-            </div>
+            {editing && (
+              <div className="mt-6 flex gap-3">
+                <button type="submit" disabled={saving} className={btnPrimary}>
+                  {saving ? "Saving…" : "Save changes"}
+                </button>
+                <button type="button" disabled={saving} onClick={() => { setEditing(false); setNotice(null); }} className={btnSecondary}>
+                  Cancel
+                </button>
+              </div>
+            )}
+            {notice && <Notice ok={notice.ok} text={notice.text} />}
+          </form>
 
-            <SocialAccounts />
-          </div>
+          <form onSubmit={savePassword} className={card}>
+            <h3 className="mb-1 text-lg font-bold text-dark dark:text-white">Change password</h3>
+            <p className="mb-5 text-sm text-dark-4 dark:text-dark-6">
+              At least 8 characters. Other devices where you're signed in will be signed out.
+            </p>
+            <div className="grid gap-5 sm:grid-cols-3">
+              <div>
+                <label htmlFor="current_password" className={labelCls}>Current password</label>
+                <input id="current_password" type="password" autoComplete="current-password" className={inputCls} value={pw.current}
+                  onChange={(e) => setPw({ ...pw, current: e.target.value })} required />
+              </div>
+              <div>
+                <label htmlFor="new_password" className={labelCls}>New password</label>
+                <input id="new_password" type="password" autoComplete="new-password" className={inputCls} value={pw.next}
+                  onChange={(e) => setPw({ ...pw, next: e.target.value })} required minLength={8} />
+              </div>
+              <div>
+                <label htmlFor="confirm_password" className={labelCls}>Repeat new password</label>
+                <input id="confirm_password" type="password" autoComplete="new-password" className={inputCls} value={pw.confirm}
+                  onChange={(e) => setPw({ ...pw, confirm: e.target.value })} required minLength={8} />
+              </div>
+            </div>
+            <div className="mt-6">
+              <button type="submit" disabled={pwSaving || !pw.current || !pw.next} className={btnPrimary}>
+                {pwSaving ? "Changing…" : "Change password"}
+              </button>
+            </div>
+            {pwNotice && <Notice ok={pwNotice.ok} text={pwNotice.text} />}
+          </form>
         </div>
-      </div>
+      )}
     </div>
   );
 }

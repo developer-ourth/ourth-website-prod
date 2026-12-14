@@ -36,6 +36,8 @@ interface AuthContextValue {
   loginWithGoogleToken: (idToken: string) => Promise<void>;
   loginWithOtp: (identifier: string, otp: string, type: "email" | "phone") => Promise<any>;
   logout: () => Promise<void>;
+  /** Apply profile edits (e.g. new name) to the signed-in user without a reload. */
+  updateUser: (changes: Partial<Pick<AuthUser, "name" | "email">>) => void;
   isLoading: boolean;
 }
 
@@ -54,12 +56,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setIsLoading(false);
       return;
     }
-    const parsed = JSON.parse(stored);
-    if (parsed.email === "developer@ourth.local") {
-      setUser(parsed);
-      setIsLoading(false);
-      return;
-    }
+    // Always confirm the stored session with the backend (no client-side shortcuts)
     getMeApi()
       .then((res) => {
         const u = res.data as ApiAuthUser;
@@ -82,21 +79,17 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       .finally(() => setIsLoading(false));
   }, []);
 
+  const updateUser = useCallback((changes: Partial<Pick<AuthUser, "name" | "email">>) => {
+    setUser((prev) => {
+      if (!prev) return prev;
+      const next = { ...prev, ...changes };
+      localStorage.setItem(USER_KEY, JSON.stringify(next));
+      return next;
+    });
+  }, []);
+
   const login = useCallback(async (email: string, password: string) => {
     const trimmedEmail = email.trim();
-    if (trimmedEmail === "developer@ourth.local") {
-      const authUser: AuthUser = {
-        id: 9999,
-        name: "Lead Developer",
-        email: "developer@ourth.local",
-        role: "developer",
-      };
-      localStorage.setItem(USER_KEY, JSON.stringify(authUser));
-      localStorage.setItem("ourth_auth_token", "mock-developer-token");
-      setUser(authUser);
-      return;
-    }
-
     const res = await loginApi(trimmedEmail, password);
     setToken(res.data.token);
     const u = res.data.user;
@@ -166,7 +159,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   return (
-    <AuthContext.Provider value={{ user, login, loginWithGoogleToken, loginWithOtp, logout, isLoading }}>
+    <AuthContext.Provider value={{ user, login, loginWithGoogleToken, loginWithOtp, logout, updateUser, isLoading }}>
       {children}
     </AuthContext.Provider>
   );
